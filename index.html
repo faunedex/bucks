@@ -3,9 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="bucks">
 <meta name="theme-color" content="#160a28">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="apple-touch-icon.png">
 <title>Bucks</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;800&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
@@ -77,6 +78,8 @@ summary span:last-child{color:var(--c);font-weight:500;font-size:14px}
 .proj small{display:block;color:var(--mute);font-size:12px}
 .proj b{font:800 17px Unbounded,sans-serif;color:var(--c);white-space:nowrap}
 .proj b.neg{color:#ff6a3d}
+.subh{margin:18px 0 0;font:700 14px "DM Sans",sans-serif}
+.inrow select{padding:8px 6px;min-height:40px;font-size:15px}
 @media (prefers-reduced-motion:reduce){.bar i{transition:none}}
 </style>
 </head>
@@ -100,6 +103,7 @@ summary span:last-child{color:var(--c);font-weight:500;font-size:14px}
   <h3>Revenus du mois</h3>
   <div id="incBody"></div>
   <p class="sub" id="incTot"></p>
+  <p class="sub">Cocher un revenu l'ajoute au solde du compte courant.</p>
 </section>
 
 <section class="panel">
@@ -139,6 +143,7 @@ const PAL=["#9b7bff","#4fc3ff","#ffd84f","#7ddc5b","#ff7a7a"];
 const ACC=[COURANT];
 function syncAcc(){
   if(!Array.isArray(S.accts))S.accts=DEF_SAV.map(x=>({...x}));
+  if(!Array.isArray(S.plans))S.plans=[];
   ACC.length=1;S.accts.forEach(a=>ACC.push(a));
 }
 function savSum(){return (S.accts||[]).reduce((s,a)=>s+(S.bal[a.k]||0),0)}
@@ -148,7 +153,7 @@ const pct=new Intl.NumberFormat("fr-FR",{minimumFractionDigits:2,maximumFraction
 const $=id=>document.getElementById(id);
 const SEED=[];
 const SEEDI=[];
-const fresh=()=>({bal:{courant:0,a:0,lep:0},goal:{a:0,lep:0},monthly:{a:0,lep:0},log:[],sav:[],accts:DEF_SAV.map(x=>({...x})),charges:SEED.map(x=>({...x})),income:SEEDI.map(x=>({...x}))});
+const fresh=()=>({bal:{courant:0,a:0,lep:0},goal:{a:0,lep:0},monthly:{a:0,lep:0},log:[],sav:[],plans:[],accts:DEF_SAV.map(x=>({...x})),charges:SEED.map(x=>({...x})),income:SEEDI.map(x=>({...x}))});
 let S=fresh();
 
 try{const r=localStorage.getItem(LS);if(r)S=Object.assign(fresh(),JSON.parse(r))}catch(e){}
@@ -262,24 +267,33 @@ function fillCh(){
     <input type="number" inputmode="numeric" step="1" min="0" data-ch="months" value="${c.months||""}" placeholder="∞" aria-label="Mois restants">
     <button class="btn x" data-chdel="${esc(c.id)}" aria-label="Supprimer">✕</button></div>`).join("")+
   `<div class="chfoot"><button class="btn" data-chadd>+ Ajouter une charge</button><button class="btn" data-chnew>Nouveau mois</button></div>
-  <p class="sub" id="chTot"></p><p class="sub">Mois : nombre de paiements restants. Laisse vide pour un abonnement. « Nouveau mois » décoche tout et retire un mois aux paiements en plusieurs fois que tu as cochés.</p>`;
+  <p class="sub" id="chTot"></p><p class="sub" id="chFc"></p><p class="sub">Cocher une charge la retire du solde du compte courant. Mois : nombre de paiements restants. Laisse vide pour un abonnement. « Nouveau mois » décoche tout et retire un mois aux paiements en plusieurs fois que tu as cochés.</p><h4 class="subh">Virements prévus</h4><div id="plBody"></div>`;
+  fillPl();
   updateChTotals();
 }
 function updateChTotals(){
   const t=S.charges.reduce((s,c)=>s+c.amt,0),p=S.charges.reduce((s,c)=>s+(c.done?c.amt:0),0);
   if($("chTot"))$("chTot").textContent=`Total ${eur.format(t)} · payé ${eur.format(p)} · reste ${eur.format(t-p)}`;
   if($("chSum"))$("chSum").textContent=`${eur.format(t-p)} à payer`;
+  if($("chFc")){
+    const out=[];let last=null;
+    for(let o=0;o<24&&out.length<4;o++){
+      const r=Math.round(S.charges.reduce((s,c)=>s+((!c.months||c.months>o)?c.amt:0),0)*100)/100;
+      if(last===null||r!==last){const d=new Date();d.setDate(1);d.setMonth(d.getMonth()+o);out.push(`${d.toLocaleDateString("fr-FR",{month:"short"})} ${eur.format(r)}`);last=r}
+    }
+    $("chFc").textContent="Charges prévues : "+out.join(" → ");
+  }
   if($("incTot"))updateIncTotals();
 }
 $("cards").addEventListener("change",e=>{
   const i=e.target.closest("[data-ch]");if(!i)return;
   const row=i.closest(".chrow"),c=S.charges.find(x=>x.id===row.dataset.id);if(!c)return;
   const f=i.dataset.ch;
-  if(f==="done"){c.done=i.checked;row.classList.toggle("done",c.done);play(c.done?"tick":"untick")}
+  if(f==="done"){c.done=i.checked;row.classList.toggle("done",c.done);play(c.done?"tick":"untick");adjCourant(c.done?-c.amt:c.amt)}
   else if(f==="name")c.name=i.value.trim().slice(0,40);
-  else if(f==="amt"){const n=num(i.value);if(isNaN(n)||n<0){i.value=c.amt;return}c.amt=n;reorderCh()}
+  else if(f==="amt"){const n=num(i.value);if(isNaN(n)||n<0){i.value=c.amt;return}if(c.done)adjCourant(-(n-c.amt));c.amt=n;if(!c.done)reorderCh()}
   else if(f==="months"){const n=parseInt(i.value,10);c.months=n>0?n:0;i.value=c.months||""}
-  save();updateChTotals();
+  save();if(f==="done"||(f==="amt"&&c.done))render();else updateChTotals();
 });
 function reorderCh(){
   S.charges.sort((x,y)=>y.amt-x.amt);
@@ -350,10 +364,10 @@ $("incPanel").addEventListener("change",e=>{
   const i=e.target.closest("[data-in]");if(!i)return;
   const row=i.closest(".inrow"),c=S.income.find(x=>x.id===row.dataset.id);if(!c)return;
   const f=i.dataset.in;
-  if(f==="done"){c.done=i.checked;row.classList.toggle("done",c.done);play(c.done?"tick":"untick")}
+  if(f==="done"){c.done=i.checked;row.classList.toggle("done",c.done);play(c.done?"tick":"untick");adjCourant(c.done?c.amt:-c.amt)}
   else if(f==="name")c.name=i.value.trim().slice(0,40);
-  else if(f==="amt"){const n=num(i.value);if(isNaN(n)||n<0){i.value=c.amt;return}c.amt=n}
-  save();updateIncTotals();
+  else if(f==="amt"){const n=num(i.value);if(isNaN(n)||n<0){i.value=c.amt;return}if(c.done)adjCourant(n-c.amt);c.amt=n}
+  save();if(f==="done"||(f==="amt"&&c.done))render();else updateIncTotals();
 });
 $("incPanel").addEventListener("click",e=>{
   const d=e.target.closest("[data-indel]");
@@ -373,9 +387,9 @@ $("resetChart").addEventListener("click",e=>{
 });
 function updateProj(){
   const el=$("proj");if(!el)return;
-  const inc=S.income.reduce((s,c)=>s+(c.done?0:c.amt),0),ch=S.charges.reduce((s,c)=>s+(c.done?0:c.amt),0);
-  const v=Math.round(((S.bal.courant||0)+inc-ch)*100)/100;
-  el.innerHTML=`<span>Fin de mois estimée<small>solde + revenus à recevoir − charges à payer</small></span><b class="${v<0?"neg":""}">${eur.format(v)}</b>`;
+  const inc=S.income.reduce((s,c)=>s+(c.done?0:c.amt),0),ch=S.charges.reduce((s,c)=>s+(c.done?0:c.amt),0),pl=(S.plans||[]).reduce((s,c)=>s+(c.done?0:c.amt),0);
+  const v=Math.round(((S.bal.courant||0)+inc-ch-pl)*100)/100;
+  el.innerHTML=`<span>Fin de mois estimée<small>solde actuel + revenus à venir − charges à payer − virements à faire</small></span><b class="${v<0?"neg":""}">${eur.format(v)}</b>`;
 }
 $("addAcc").addEventListener("click",()=>{
   const k="s"+Date.now();
@@ -386,8 +400,47 @@ $("addAcc").addEventListener("click",()=>{
   document.querySelector(`[data-open="${k}"]`).setAttribute("aria-expanded","true");
   const n=document.querySelector(`[data-name="${k}"]`);n.focus();n.select();
 });
+function fillPl(){
+  const b=$("plBody");if(!b)return;
+  S.plans.forEach(c=>{if(!S.accts.some(a=>a.k===c.to))c.to=S.accts[0]?S.accts[0].k:""});
+  const opt=sel=>S.accts.map(a=>`<option value="${a.k}" ${a.k===sel?"selected":""}>${esc(a.n)}</option>`).join("");
+  b.innerHTML=S.plans.map(c=>`<div class="inrow ${c.done?"done":""}" data-id="${esc(c.id)}">
+    <input type="checkbox" data-pl="done" ${c.done?"checked":""} aria-label="Virement fait">
+    <select data-pl="to" aria-label="Compte de destination">${opt(c.to)}</select>
+    <input type="number" inputmode="decimal" step="0.01" min="0" data-pl="amt" value="${c.amt}" aria-label="Montant en euros">
+    <button class="btn x" data-pldel="${esc(c.id)}" aria-label="Supprimer">✕</button></div>`).join("")+
+  `<div class="chfoot"><button class="btn" data-pladd>+ Ajouter un virement prévu</button></div><p class="sub">Cocher un virement le fait vraiment : l'argent sort du compte courant et arrive sur le compte choisi.</p>`;
+}
+$("cards").addEventListener("change",e=>{
+  const i=e.target.closest("[data-pl]");if(!i)return;
+  const row=i.closest(".inrow"),c=S.plans.find(x=>x.id===row.dataset.id);if(!c)return;
+  const f=i.dataset.pl,r2=v=>Math.round(v*100)/100;
+  if(f==="done"){
+    c.done=i.checked;
+    if(c.to in S.bal)S.bal[c.to]=r2((S.bal[c.to]||0)+(c.done?c.amt:-c.amt));
+    adjCourant(c.done?-c.amt:c.amt);
+    play(c.done?"cash":"neg");
+    addLog(`${c.done?"Virement fait":"Virement annulé"} : ${eur.format(c.amt)} → ${nm(c.to)}`);
+  }else if(f==="to"){
+    if(c.done){S.bal[c.to]=r2((S.bal[c.to]||0)-c.amt);S.bal[i.value]=r2((S.bal[i.value]||0)+c.amt)}
+    c.to=i.value;
+  }else if(f==="amt"){
+    const n=num(i.value);if(isNaN(n)||n<0){i.value=c.amt;return}
+    if(c.done){S.bal[c.to]=r2((S.bal[c.to]||0)+n-c.amt);adjCourant(-(n-c.amt))}
+    c.amt=n;
+  }
+  save();render();
+});
+function adjCourant(d){S.bal.courant=Math.round(((S.bal.courant||0)+d)*100)/100}
 let armed=false;
 $("cards").addEventListener("click",e=>{
+  const pd=e.target.closest("[data-pldel]");
+  if(pd){S.plans=S.plans.filter(x=>x.id!==pd.dataset.pldel);save();render();return}
+  if(e.target.closest("[data-pladd]")){
+    if(!S.accts.length)return;
+    S.plans.push({id:"p"+Date.now(),to:S.accts[0].k,amt:0,done:false});save();render();
+    const pn=document.querySelectorAll('[data-pl="amt"]');pn[pn.length-1].focus();return;
+  }
   const d=e.target.closest("[data-chdel]");
   if(d){const c=S.charges.find(x=>x.id===d.dataset.chdel);S.charges=S.charges.filter(x=>x.id!==d.dataset.chdel);if(c)addLog(`Charge supprimée : ${c.name||"sans nom"}`);save();render();return}
   if(e.target.closest("[data-chadd]")){
@@ -399,6 +452,7 @@ $("cards").addEventListener("click",e=>{
     armed=false;const gone=[];
     S.charges=S.charges.filter(c=>{if(c.done&&c.months>0){c.months--;if(c.months===0){gone.push(c.name||"sans nom");return false}}c.done=false;return true});
     S.income.forEach(c=>{c.done=false});
+    (S.plans||[]).forEach(c=>{c.done=false});
     addLog("Nouveau mois"+(gone.length?` · terminé : ${gone.join(", ")}`:""));
     save();render();
   }
@@ -425,7 +479,7 @@ $("file").addEventListener("change",e=>{
       const d=JSON.parse(r.result);
       if(!d||typeof d!=="object"||!d.bal)throw new Error("format");
       S=Object.assign(fresh(),d);
-      ["charges","income","log","sav","accts"].forEach(k=>{if(!Array.isArray(S[k]))S[k]=k==="accts"?DEF_SAV.map(x=>({...x})):[]});
+      ["charges","income","log","sav","accts","plans"].forEach(k=>{if(!Array.isArray(S[k]))S[k]=k==="accts"?DEF_SAV.map(x=>({...x})):[]});
       save();render();$("bmsg").textContent="Données importées.";
     }catch(err){$("bmsg").textContent="Fichier non reconnu."}
   };
